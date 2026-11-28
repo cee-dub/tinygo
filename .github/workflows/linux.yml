@@ -64,7 +64,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/submodules
+      - name: Check out build dependencies
+        run: |
+          git submodule update --init --depth=1 --jobs=4 \
+            lib/CMSIS lib/bdwgc lib/musl lib/nrfx lib/picolibc lib/wasi-libc src/net
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.1'
@@ -78,6 +81,8 @@ jobs:
             "llvm-$LLVM-dev" "clang-$LLVM" "libclang-$LLVM-dev" "lld-$LLVM" binaryen
       - uses: ./.github/actions/compiler-rt-source
       - uses: ./.github/actions/gen-device
+        with:
+          checkout-inputs: "true"
       - name: Test compiler packages
         # The full suite checks Xtensa and LLVM 22 IR golden files.
         run: |
