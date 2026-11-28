@@ -1,7 +1,6 @@
 name: macOS
 
 on:
-  pull_request:
   push:
     branches:
       - dev
@@ -13,7 +12,7 @@ concurrency:
 
 jobs:
   build-macos:
-    if: github.event_name == 'push'
+    if: github.repository == 'tinygo-org/tinygo'
     # Build the release tarball. The jobs below download it, so that they do not
     # have to build the compiler again.
     name: build-macos
@@ -22,10 +21,11 @@ jobs:
         # macos-15: arm64 (oldest supported version as of 16-10-2026)
         # macos-15-intel: amd64 (last intel version to be supported by github runners)
         # See https://github.com/actions/runner-images/issues/13046
-        include: >-
-          ${{ fromJSON(github.repository != 'tinygo-org/tinygo'
-          && '[{"os":"macos-15-intel","goarch":"amd64"}]'
-          || '[{"os":"macos-15","goarch":"arm64"},{"os":"macos-15-intel","goarch":"amd64"}]') }}
+        include:
+          - os: macos-15
+            goarch: arm64
+          - os: macos-15-intel
+            goarch: amd64
     runs-on: ${{ matrix.os }}
     steps:
       - name: Install Dependencies
@@ -62,7 +62,7 @@ jobs:
     # build-macos. Only build-macos saves that cache. The intel runner only
     # runs the smoke tests below, as the full suite is slow there.
     name: test-macos
-    if: github.repository == 'tinygo-org/tinygo' && github.event_name == 'push'
+    if: github.repository == 'tinygo-org/tinygo'
     runs-on: macos-15
     steps:
       - name: Install Dependencies
@@ -128,10 +128,13 @@ jobs:
     needs: build-macos
     strategy:
       matrix:
-        include: >-
-          ${{ fromJSON(github.repository != 'tinygo-org/tinygo'
-          && '[{"os":"macos-15-intel","goarch":"amd64","smoketest":"smoketest-host"}]'
-          || '[{"os":"macos-15","goarch":"arm64","smoketest":"smoketest-quick"},{"os":"macos-15-intel","goarch":"amd64","smoketest":"smoketest-host"}]') }}
+        include:
+          - os: macos-15
+            goarch: arm64
+            smoketest: smoketest-quick
+          - os: macos-15-intel
+            goarch: amd64
+            smoketest: smoketest-host
     runs-on: ${{ matrix.os }}
     steps:
       - name: Install Dependencies
@@ -166,7 +169,7 @@ jobs:
 
   test-macos-homebrew:
     name: homebrew-install
-    if: github.repository == 'tinygo-org/tinygo' && github.event_name == 'push'
+    if: github.repository == 'tinygo-org/tinygo'
     runs-on: macos-latest
     strategy:
       matrix:

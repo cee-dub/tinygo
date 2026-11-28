@@ -1,7 +1,6 @@
 name: Nix
 
 on:
-  pull_request:
   push:
     branches:
       - dev
@@ -13,7 +12,7 @@ concurrency:
 
 jobs:
   nix-test:
-    if: github.event_name == 'push'
+    if: github.repository == 'tinygo-org/tinygo'
     runs-on: ubuntu-24.04
     steps:
       - name: Uninstall system LLVM

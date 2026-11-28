@@ -4,7 +4,6 @@
 name: Version compatibility test
 
 on:
-  pull_request:
   push:
     branches:
       - dev
@@ -16,7 +15,7 @@ concurrency:
 
 jobs:
   test-compat:
-    if: github.event_name == 'push'
+    if: github.repository == 'tinygo-org/tinygo'
     runs-on: ubuntu-22.04 # this must be a specific version for the apt install below
     env:
       # Oldest versions currently supported by TinyGo
