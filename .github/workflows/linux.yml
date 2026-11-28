@@ -53,6 +53,45 @@ jobs:
         if: ${{ !cancelled() }}
         run: make fmt-check
 
+  test-linux-quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      LLVM: '20'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/submodules
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install LLVM and Binaryen
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            "llvm-$LLVM-dev" "clang-$LLVM" "libclang-$LLVM-dev" "lld-$LLVM" binaryen
+      - uses: ./.github/actions/compiler-rt-source
+      - uses: ./.github/actions/gen-device
+      - name: Test compiler packages
+        # The full suite checks Xtensa and LLVM 22 IR golden files.
+        run: |
+          go test -tags="llvm$LLVM" -short -skip '^TestClangAttributes$/^esp32s3$' ./builder
+          go test -tags="llvm$LLVM" -short -skip '^TestCompiler$' ./cgo ./compiler ./compileopts ./interp ./loader ./transform
+      - name: Test native and WebAssembly programs
+        run: |
+          go test -tags="llvm$LLVM" -run '^TestBuild$/^Host$' .
+          go test -tags="llvm$LLVM" -run '^TestBuild$/^(print|channel|gc)\.go$' . -target=wasm
+      - name: Smoke test representative targets
+        run: |
+          go build -tags="llvm$LLVM" -o build/tinygo .
+          make smoketest-quick XTENSA=0 TINYGO="$PWD/build/tinygo"
+
   build-linux:
     # Build Linux binaries, ready for release.
     # This runs inside an Alpine Linux container so we can more easily create a
