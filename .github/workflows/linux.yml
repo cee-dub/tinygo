@@ -12,47 +12,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: ubuntu-slim
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-      # go mod tidy needs src/net/http/response.go for golang.org/x/net.
-      # The other submodules do not affect go.mod or go.sum.
-      - name: Checkout net submodule
-        run: git submodule update --init --depth 1 src/net
-      - name: Install Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: stable
-          cache: true
-      - name: Check commit authors
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          commits=$(git log --format='%h %ae %ce %(trailers:key=Co-authored-by,valueonly,separator=%x20)' "origin/$BASE_REF..HEAD")
-          if printf '%s\n' "$commits" | grep -iE 'noreply@anthropic\.com|copilot@users\.noreply\.github\.com'; then
-            echo "::error::Commits must not be authored, committed or co-authored by Claude or Copilot."
-            exit 1
-          fi
-      - name: Check go.mod and go.sum are up to date
-        if: ${{ !cancelled() }}
-        run: |
-          go mod tidy
-          git diff --exit-code
-      - name: Run linter
-        if: ${{ !cancelled() }}
-        run: make lint
-      - name: Run spellcheck
-        if: ${{ !cancelled() }}
-        run: make spell
-      - name: Check Go code formatting
-        if: ${{ !cancelled() }}
-        run: make fmt-check
-
   build-linux:
     # Build Linux binaries, ready for release.
     # This runs inside an Alpine Linux container so we can more easily create a

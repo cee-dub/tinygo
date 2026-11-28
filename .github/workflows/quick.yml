@@ -1,0 +1,96 @@
+name: Quick CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - dev
+      # Forks can run the quick checks without opening a PR.
+      - 'ci/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    if: github.event_name == 'pull_request' || github.event.repository.fork
+    runs-on: ubuntu-slim
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+      # go mod tidy needs src/net/http/response.go for golang.org/x/net.
+      # The other submodules do not affect go.mod or go.sum.
+      - name: Checkout net submodule
+        run: git submodule update --init --depth 1 src/net
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: true
+      - name: Check commit authors
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.repository == 'tinygo-org/tinygo' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          commits=$(git log --format='%h %ae %ce %(trailers:key=Co-authored-by,valueonly,separator=%x20)' "origin/$BASE_REF..HEAD")
+          if printf '%s\n' "$commits" | grep -iE 'noreply@anthropic\.com|copilot@users\.noreply\.github\.com'; then
+            echo "::error::Commits must not be authored, committed or co-authored by Claude or Copilot."
+            exit 1
+          fi
+      - name: Check go.mod and go.sum are up to date
+        if: ${{ !cancelled() }}
+        run: |
+          go mod tidy
+          git diff --exit-code
+      - name: Run linter
+        if: ${{ !cancelled() }}
+        run: make lint
+      - name: Run spellcheck
+        if: ${{ !cancelled() }}
+        run: make spell
+      - name: Check Go code formatting
+        if: ${{ !cancelled() }}
+        run: make fmt-check
+
+  test-linux-quick:
+    if: github.event_name == 'pull_request' || github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      LLVM: '20'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/submodules
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install LLVM and Binaryen
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            "llvm-$LLVM-dev" "clang-$LLVM" "libclang-$LLVM-dev" "lld-$LLVM" binaryen
+      - uses: ./.github/actions/compiler-rt-source
+      - uses: ./.github/actions/gen-device
+      - name: Test compiler packages
+        # The full suite checks Xtensa and LLVM 22 IR golden files.
+        run: |
+          go test -tags="llvm$LLVM" -short -skip '^TestClangAttributes$/^esp32s3$' ./builder
+          go test -tags="llvm$LLVM" -short -skip '^TestCompiler$' ./cgo ./compiler ./compileopts ./interp ./loader ./transform
+      - name: Test native and WebAssembly programs
+        run: |
+          go test -tags="llvm$LLVM" -run '^TestBuild$/^Host$' .
+          go test -tags="llvm$LLVM" -run '^TestBuild$/^(print|channel|gc)\.go$' . -target=wasm
+      - name: Smoke test representative targets
+        run: |
+          go build -tags="llvm$LLVM" -o build/tinygo .
+          make smoketest-quick XTENSA=0 TINYGO="$PWD/build/tinygo"
