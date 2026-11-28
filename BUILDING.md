@@ -135,6 +135,17 @@ Linux CI uses the published image for targeted Xtensa checks on ESP or Xtensa
 changes. Use a fork branch named `ci/xtensa/<topic>` to run the check for
 changes elsewhere. The check does not build LLVM if the image is unavailable.
 
+## Fork CI caches
+
+If `dev` is your fork's default branch, ordinary pushes to `dev` run
+`test-linux-quick` and warm its Go, compiler-rt, and generated device caches.
+There is no separate cache-warming run.
+
+After the quick job succeeds on `dev`, push a fresh `ci/<topic>` branch with
+the same cache inputs. Check the quick job log for hits in Go setup,
+compiler-rt setup, and device generation. The job rebuilds any caches it
+cannot restore.
+
 ## Make a release tarball
 
 Now that we have a working static build, it's time to make a release tarball:
