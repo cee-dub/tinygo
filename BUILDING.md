@@ -131,6 +131,10 @@ source tree, and `make llvm-image-tag` does the same. CI uses that script, so
 the tag agrees. If the registry does not hold that tag, or you are not able to
 pull it, build the LLVM image with `make docker-llvm`.
 
+Quick CI uses the published image for targeted Xtensa checks on ESP or Xtensa
+changes. Use a fork branch named `ci/xtensa/<topic>` to run the check for
+changes elsewhere. The check does not build LLVM if the image is unavailable.
+
 ## Fork CI caches
 
 If `dev` is your fork's default branch, ordinary pushes to `dev` run
