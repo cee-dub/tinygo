@@ -110,7 +110,7 @@ jobs:
       - name: Smoke test representative targets
         run: |
           make tinygo
-          make smoketest-quick XTENSA=0 TINYGO="$PWD/build/tinygo"
+          make smoketest-quick SMOKE_EXTRA=0 XTENSA=0 TINYGO="$PWD/build/tinygo"
 
   select-quick:
     if: github.event_name == 'pull_request' || github.event.repository.fork
