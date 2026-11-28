@@ -85,11 +85,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - name: Set up LLVM paths and install Binaryen
+      - name: Set up LLVM paths and install Wasm tools
         run: |
           ln -s /tinygo/llvm-build /tinygo/llvm-project .
           apt-get update
-          apt-get install --no-install-recommends -y binaryen
+          apt-get install --no-install-recommends -y binaryen xz-utils
       - uses: ./.github/actions/gen-device
         with:
           checkout-inputs: "true"
