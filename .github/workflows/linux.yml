@@ -101,6 +101,92 @@ jobs:
           go build -tags="llvm$LLVM" -o build/tinygo .
           make smoketest-quick XTENSA=0 TINYGO="$PWD/build/tinygo"
 
+  select-xtensa:
+    if: github.event_name == 'pull_request' || (github.repository != 'tinygo-org/tinygo' && startsWith(github.ref, 'refs/heads/ci/'))
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.paths.outputs.run }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '0' }}
+          persist-credentials: false
+      - name: Check for ESP changes
+        id: paths
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if [[ "$HEAD_REF" == ci/xtensa/* ]]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base=$(git rev-parse HEAD^1)
+          else
+            base=$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" HEAD)
+          fi
+          if git diff --quiet "$base" HEAD -- \
+            'targets/*esp*' 'targets/*xtensa*' 'targets/m5*' \
+            targets/d1mini.json targets/nodemcu.json targets/mch2022.json \
+            lib/cmsis-svd make/gen-device.mk tools/gen-device-svd \
+            src/device/esp src/device/xtensa \
+            'src/interrupt/*esp*' 'src/interrupt/*xtensa*' \
+            'src/machine/*esp*' 'src/machine/*xtensa*' 'src/machine/board_m5*' \
+            'src/machine/board_d1mini*' 'src/machine/board_nodemcu*' 'src/machine/board_mch2022*' \
+            'src/runtime/*esp*' 'src/runtime/*xtensa*' \
+            ':(exclude,glob)**/*esp32[chp][0-9]*' \
+            ':(exclude,glob)**/*esp-c3-*' ':(exclude,glob)**/*m5stamp-c3*' \
+            ':(exclude,glob)**/*m5stamp_c3*'; then
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          elif [[ $? == 1 ]]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
+
+  test-linux-xtensa:
+    needs: select-xtensa
+    if: needs.select-xtensa.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Checkout ESP dependencies
+        run: git submodule update --init --depth=1 --jobs=4 lib/cmsis-svd lib/picolibc lib/bdwgc src/net
+      - name: Pull the pinned TinyGo LLVM image
+        id: llvm
+        run: |
+          tag=$(sh tools/llvm-image-tag.sh)
+          image="ghcr.io/tinygo-org/llvm-22:$tag"
+          if ! docker pull "$image"; then
+            echo "::error::Cannot pull $image. The matching LLVM image must be published before this check can run."
+            exit 1
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Test ESP32, ESP32-S3, and ESP8266
+        env:
+          LLVM_IMAGE: ${{ steps.llvm.outputs.image }}
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD,dst=/workspace,readonly" \
+            --workdir /tinygo "$LLVM_IMAGE" bash -euc '
+              cp -a /workspace/. .
+              git config --global --add safe.directory /tinygo
+              make gen-device-esp
+              make tinygo
+              make -o check-nodejs-version test GOTESTPKGS=./builder \
+                GOTESTFLAGS="-run \"^TestClangAttributes\$\$/^(esp32|esp32s3|esp8266)\$\$\""
+              build/tinygo build -o /tmp/esp32.bin -target=esp32-generic examples/machinetest
+              build/tinygo build -o /tmp/esp32s3.bin -target=esp32s3-generic -scheduler=cores examples/machinetest
+              build/tinygo build -o /tmp/esp8266.bin -target=nodemcu examples/blinky1
+            '
+
   build-linux:
     if: github.event_name == 'push' && (github.ref_name == 'dev' || github.ref_name == 'release')
     # Build Linux binaries, ready for release.
