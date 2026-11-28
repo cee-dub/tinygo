@@ -135,7 +135,7 @@ jobs:
       - name: Select the pinned LLVM image
         id: image
         run: |
-          tag=$(sh tools/llvm-image-tag.sh)
+          tag="missing-ci-fixture-${GITHUB_SHA:0:12}"
           echo "image=ghcr.io/tinygo-org/llvm-22:$tag" >> "$GITHUB_OUTPUT"
       - name: Check for ESP changes
         id: paths
@@ -176,3 +176,13 @@ jobs:
           else
             exit 1
           fi
+
+  check-missing-image:
+    needs: test-linux-quick
+    if: always()
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check that Quick Linux failed
+        env:
+          RESULT: ${{ needs.test-linux-quick.result }}
+        run: test "$RESULT" = failure
