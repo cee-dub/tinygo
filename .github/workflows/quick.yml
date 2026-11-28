@@ -72,6 +72,7 @@ jobs:
           persist-credentials: false
       - name: Check out build dependencies
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git submodule update --init --depth=1 --jobs=4 \
             lib/CMSIS lib/bdwgc lib/musl lib/nrfx lib/picolibc lib/wasi-libc src/net
       - uses: actions/setup-go@v6
