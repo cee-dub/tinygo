@@ -83,7 +83,10 @@ jobs:
       - uses: ./.github/actions/compiler-rt-source
       - uses: ./.github/actions/gen-device
       - name: Test compiler packages
-        run: go test -tags="llvm$LLVM" -short ./builder ./cgo ./compiler ./interp ./loader ./transform
+        # The full suite checks Xtensa and LLVM 22 IR golden files.
+        run: |
+          go test -tags="llvm$LLVM" -short -skip '^TestClangAttributes$/^esp32s3$' ./builder
+          go test -tags="llvm$LLVM" -short -skip '^TestCompiler$' ./cgo ./compiler ./interp ./loader ./transform
       - name: Test native and WebAssembly programs
         run: |
           go test -tags="llvm$LLVM" -run '^TestBuild$/^Host$' .
