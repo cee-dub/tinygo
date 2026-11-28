@@ -80,7 +80,7 @@ jobs:
         run: |
           ln -s /tinygo/llvm-build /tinygo/llvm-project .
           apt-get update
-          apt-get install --no-install-recommends -y binaryen zstd
+          apt-get install --no-install-recommends -y binaryen zstd xz-utils
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.1'
@@ -116,6 +116,18 @@ jobs:
         run: |
           make tinygo
           make smoketest-quick SMOKE_EXTRA=0 XTENSA=0 TINYGO="$PWD/build/tinygo"
+      - name: Test Linux standard library packages
+        run: |
+          make tinygo-test TINYGO="$PWD/build/tinygo" \
+            STDLIB_TEST_FLAGS="-match='^(reflect|internal/fmtsort|internal/strconv)\$\$'"
+      - name: Install Wasmtime
+        uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: "48.0.2"
+      - name: Test WASIp1 standard library packages
+        run: |
+          make tinygo-test-wasip1-fast TINYGO="$PWD/build/tinygo" \
+            STDLIB_TEST_FLAGS="-match='^(os|io/fs|testing/fstest|mime|\\./tests/runtime_wasi)\$\$'"
       - name: Build ESP32, ESP32-S3, and ESP8266 firmware
         if: needs.select-quick.outputs.xtensa == 'true'
         run: |
