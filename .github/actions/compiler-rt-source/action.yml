@@ -1,0 +1,16 @@
+name: Set up compiler-rt sources
+description: Restore the pinned compiler-rt sources without building LLVM
+
+runs:
+  using: composite
+  steps:
+    - name: Cache compiler-rt
+      id: compiler-rt
+      uses: actions/cache@v5
+      with:
+        path: llvm-project/compiler-rt
+        key: compiler-rt-source-v1-${{ hashFiles('llvm-version.txt') }}
+    - name: Download LLVM source
+      if: steps.compiler-rt.outputs.cache-hit != 'true'
+      shell: bash
+      run: make llvm-source
