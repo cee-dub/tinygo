@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   test-compat:
+    if: github.event_name == 'push'
     runs-on: ubuntu-22.04 # this must be a specific version for the apt install below
     env:
       # Oldest versions currently supported by TinyGo

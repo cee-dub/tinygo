@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   nix-test:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
       - name: Uninstall system LLVM
