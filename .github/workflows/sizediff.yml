@@ -9,6 +9,7 @@ concurrency:
 
 jobs:
   sizediff:
+    if: github.repository == 'tinygo-org/tinygo'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
