@@ -56,13 +56,16 @@ jobs:
         run: make fmt-check
 
   test-linux-quick:
-    if: github.event_name == 'pull_request' || github.event.repository.fork
+    needs: select-xtensa
     runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.select-xtensa.outputs.image }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 25
     permissions:
       contents: read
-    env:
-      LLVM: '20'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -74,31 +77,46 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.1'
+          cache-dependency-path: |
+            go.sum
+            llvm-version.txt
+            .github/workflows/quick.yml
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - name: Install LLVM and Binaryen
+      - name: Set up LLVM paths and install Binaryen
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            "llvm-$LLVM-dev" "clang-$LLVM" "libclang-$LLVM-dev" "lld-$LLVM" binaryen
-      - uses: ./.github/actions/compiler-rt-source
+          ln -s /tinygo/llvm-build /tinygo/llvm-project .
+          apt-get update
+          apt-get install --no-install-recommends -y binaryen
       - uses: ./.github/actions/gen-device
         with:
           checkout-inputs: "true"
       - name: Test compiler packages
-        # The full suite checks Xtensa and LLVM 22 IR golden files.
+        env:
+          TEST_XTENSA: ${{ needs.select-xtensa.outputs.run }}
         run: |
-          go test -tags="llvm$LLVM" -short -skip '^TestClangAttributes$/^esp32s3$' ./builder
-          go test -tags="llvm$LLVM" -short -skip '^TestCompiler$' ./cgo ./compiler ./compileopts ./interp ./loader ./transform
+          flags=-short
+          if [[ "$TEST_XTENSA" != true ]]; then
+            flags+=" -skip 'TestClangAttributes/^(esp32|esp32s3|esp8266)\$\$'"
+          fi
+          make test GOTESTPKGS=./builder GOTESTFLAGS="$flags"
+          make test GOTESTPKGS='./cgo ./compiler ./compileopts ./interp ./loader ./transform' \
+            GOTESTFLAGS='-short -skip ^TestCompiler$$'
       - name: Test native and WebAssembly programs
         run: |
-          go test -tags="llvm$LLVM" -run '^TestBuild$/^Host$' .
-          go test -tags="llvm$LLVM" -run '^TestBuild$/^(print|channel|gc)\.go$' . -target=wasm
+          make test GOTESTPKGS=. GOTESTFLAGS="-run '^TestBuild\$\$/^Host\$\$'"
+          make test GOTESTPKGS='. -args -target=wasm' GOTESTFLAGS="-run '^TestBuild\$\$/^(print|channel|gc)\.go\$\$'"
       - name: Smoke test representative targets
         run: |
-          go build -tags="llvm$LLVM" -o build/tinygo .
+          make tinygo
           make smoketest-quick SMOKE_EXTRA=0 XTENSA=0 TINYGO="$PWD/build/tinygo"
+      - name: Build ESP32, ESP32-S3, and ESP8266 firmware
+        if: needs.select-xtensa.outputs.run == 'true'
+        run: |
+          build/tinygo build -o /tmp/esp32.bin -target=esp32-generic examples/machinetest
+          build/tinygo build -o /tmp/esp32s3.bin -target=esp32s3-generic -scheduler=cores examples/machinetest
+          build/tinygo build -o /tmp/esp8266.bin -target=nodemcu examples/blinky1
 
   select-xtensa:
     if: github.event_name == 'pull_request' || github.event.repository.fork
@@ -107,11 +125,17 @@ jobs:
       contents: read
     outputs:
       run: ${{ steps.paths.outputs.run }}
+      image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '0' }}
           persist-credentials: false
+      - name: Select the pinned LLVM image
+        id: image
+        run: |
+          tag=$(sh tools/llvm-image-tag.sh)
+          echo "image=ghcr.io/tinygo-org/llvm-22:$tag" >> "$GITHUB_OUTPUT"
       - name: Check for ESP changes
         id: paths
         env:
@@ -151,43 +175,3 @@ jobs:
           else
             exit 1
           fi
-
-  test-linux-xtensa:
-    needs: select-xtensa
-    if: needs.select-xtensa.outputs.run == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - name: Checkout ESP dependencies
-        run: git submodule update --init --depth=1 --jobs=4 lib/cmsis-svd lib/picolibc lib/bdwgc src/net
-      - name: Pull the pinned TinyGo LLVM image
-        id: llvm
-        run: |
-          tag=$(sh tools/llvm-image-tag.sh)
-          image="ghcr.io/tinygo-org/llvm-22:$tag"
-          if ! docker pull "$image"; then
-            echo "::error::Cannot pull $image. The matching LLVM image must be published before this check can run."
-            exit 1
-          fi
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-      - name: Test ESP32, ESP32-S3, and ESP8266
-        env:
-          LLVM_IMAGE: ${{ steps.llvm.outputs.image }}
-        run: |
-          docker run --rm --mount "type=bind,src=$PWD,dst=/workspace,readonly" \
-            --workdir /tinygo "$LLVM_IMAGE" bash -euc '
-              cp -a /workspace/. .
-              git config --global --add safe.directory /tinygo
-              make gen-device-esp
-              make tinygo
-              make -o check-nodejs-version test GOTESTPKGS=./builder \
-                GOTESTFLAGS="-run \"^TestClangAttributes\$\$/^(esp32|esp32s3|esp8266)\$\$\""
-              build/tinygo build -o /tmp/esp32.bin -target=esp32-generic examples/machinetest
-              build/tinygo build -o /tmp/esp32s3.bin -target=esp32s3-generic -scheduler=cores examples/machinetest
-              build/tinygo build -o /tmp/esp8266.bin -target=nodemcu examples/blinky1
-            '
