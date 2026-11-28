@@ -98,7 +98,7 @@ jobs:
       - name: Smoke test representative targets
         run: |
           go build -tags="llvm$LLVM" -o build/tinygo .
-          make smoketest-quick XTENSA=0 TINYGO="$PWD/build/tinygo"
+          make smoketest-quick SMOKE_EXTRA=0 XTENSA=0 TINYGO="$PWD/build/tinygo"
 
   select-xtensa:
     if: github.event_name == 'pull_request' || (github.event.repository.fork && startsWith(github.ref, 'refs/heads/ci/'))
