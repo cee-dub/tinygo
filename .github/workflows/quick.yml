@@ -98,9 +98,14 @@ jobs:
         with:
           checkout-inputs: "true"
       - name: Test compiler packages
+        env:
+          TEST_XTENSA: ${{ needs.select-quick.outputs.xtensa }}
         run: |
-          make test GOTESTPKGS=./builder \
-            GOTESTFLAGS="-short -skip 'TestClangAttributes/^(esp32|esp32s3|esp8266)\$\$'"
+          flags=-short
+          if [[ "$TEST_XTENSA" != true ]]; then
+            flags+=" -skip 'TestClangAttributes/^(esp32|esp32s3|esp8266)\$\$'"
+          fi
+          make test GOTESTPKGS=./builder GOTESTFLAGS="$flags"
           make test GOTESTPKGS='./cgo ./compiler ./compileopts ./interp ./loader ./transform' \
             GOTESTFLAGS='-short -skip ^TestCompiler$$'
       - name: Test native and WebAssembly programs
@@ -111,6 +116,12 @@ jobs:
         run: |
           make tinygo
           make smoketest-quick SMOKE_EXTRA=0 XTENSA=0 TINYGO="$PWD/build/tinygo"
+      - name: Build ESP32, ESP32-S3, and ESP8266 firmware
+        if: needs.select-quick.outputs.xtensa == 'true'
+        run: |
+          build/tinygo build -o /tmp/esp32.bin -target=esp32-generic examples/machinetest
+          build/tinygo build -o /tmp/esp32s3.bin -target=esp32s3-generic -scheduler=cores examples/machinetest
+          build/tinygo build -o /tmp/esp8266.bin -target=nodemcu examples/blinky1
 
   select-quick:
     if: github.event_name == 'pull_request' || github.event.repository.fork
@@ -118,11 +129,12 @@ jobs:
     permissions:
       contents: read
     outputs:
+      xtensa: ${{ steps.paths.outputs.run }}
       image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '1' }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '0' }}
           persist-credentials: false
       - name: Select the pinned LLVM image
         id: image
@@ -136,3 +148,42 @@ jobs:
           fi
           tag=$(sh tools/llvm-image-tag.sh)
           echo "image=ghcr.io/tinygo-org/llvm-22:$tag" >> "$GITHUB_OUTPUT"
+      - name: Check for ESP changes
+        id: paths
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$HEAD_REF" == ci/xtensa/* ]]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            base=$(git rev-parse HEAD^1)
+          elif [[ "$HEAD_REF" == "$DEFAULT_BRANCH" ]]; then
+            if ! base=$(git rev-parse --verify --quiet "$PUSH_BEFORE^{commit}"); then
+              echo 'run=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            base=$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" HEAD)
+          fi
+          if git diff --quiet "$base" HEAD -- \
+            'targets/*esp*' 'targets/*xtensa*' 'targets/m5*' \
+            targets/d1mini.json targets/nodemcu.json targets/mch2022.json \
+            lib/cmsis-svd make/gen-device.mk tools/gen-device-svd \
+            src/device/esp src/device/xtensa \
+            'src/interrupt/*esp*' 'src/interrupt/*xtensa*' \
+            'src/machine/*esp*' 'src/machine/*xtensa*' 'src/machine/board_m5*' \
+            'src/machine/board_d1mini*' 'src/machine/board_nodemcu*' 'src/machine/board_mch2022*' \
+            'src/runtime/*esp*' 'src/runtime/*xtensa*' \
+            ':(exclude,glob)**/*esp32[chp][0-9]*' \
+            ':(exclude,glob)**/*esp-c3-*' ':(exclude,glob)**/*m5stamp-c3*' \
+            ':(exclude,glob)**/*m5stamp_c3*'; then
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          elif [[ $? == 1 ]]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
