@@ -6,6 +6,8 @@ on:
     branches:
       - dev
       - release
+      # Forks can run the quick checks without opening a PR.
+      - 'ci/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,6 +15,7 @@ concurrency:
 
 jobs:
   lint:
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/ci/') || github.repository != 'tinygo-org/tinygo'
     runs-on: ubuntu-slim
     steps:
       - name: Checkout
@@ -54,6 +57,7 @@ jobs:
         run: make fmt-check
 
   test-linux-quick:
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/ci/') || github.repository != 'tinygo-org/tinygo'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
