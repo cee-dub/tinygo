@@ -6,6 +6,24 @@ import (
 	"testing"
 )
 
+func TestBatchCommands(t *testing.T) {
+	commands := [][]string{
+		{"-short", "archive/zip"},
+		{"-short", "-skip=^TestAllocations$", "crypto/mldsa"},
+		{"-short", "crypto/rsa"},
+		{"-skip=^TestAllocations$", "reflect"},
+		{"-short", "-skip=^TestAllocations$", "testing"},
+	}
+	want := [][]string{
+		{"-short", "archive/zip", "crypto/rsa"},
+		{"-short", "-skip=^TestAllocations$", "crypto/mldsa", "testing"},
+		{"-skip=^TestAllocations$", "reflect"},
+	}
+	if got := batchCommands(commands); !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Fatalf("batches = %v, want %v", got, want)
+	}
+}
+
 func TestPackagePlan(t *testing.T) {
 	var rules ruleSet
 	rules.skipTest("math/rand", `^TestOne\d+$`)

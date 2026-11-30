@@ -333,6 +333,7 @@ const (
 type options struct {
 	mode, goos, goarch, match           string
 	plan, packages, bench, json, report bool
+	batch                               bool
 	shard, shardCount                   int
 }
 
@@ -426,6 +427,23 @@ func report(goTool, tinygo string) error {
 	return nil
 }
 
+// batchCommands groups single-package commands with identical flags.
+func batchCommands(commands [][]string) [][]string {
+	index := make(map[string]int)
+	var batches [][]string
+	for _, command := range commands {
+		flags := command[:len(command)-1]
+		key := strings.Join(flags, "\x00")
+		if i, ok := index[key]; ok {
+			batches[i] = append(batches[i], command[len(command)-1])
+		} else {
+			index[key] = len(batches)
+			batches = append(batches, slices.Clone(command))
+		}
+	}
+	return batches
+}
+
 func run(goTool, tinygo string, extra []string, opts options) error {
 	goTool, err := exec.LookPath(goTool)
 	if err != nil {
@@ -475,6 +493,9 @@ func run(goTool, tinygo string, extra []string, opts options) error {
 		} else {
 			defaults = append(defaults, name)
 		}
+	}
+	if opts.batch && !opts.json && !opts.bench {
+		commands = batchCommands(commands)
 	}
 	if len(defaults) != 0 {
 		commands = append([][]string{defaults}, commands...)
@@ -528,6 +549,7 @@ func main() {
 	flag.BoolVar(&opts.bench, "bench", false, "run benchmarks")
 	flag.BoolVar(&opts.json, "json", false, "emit test2json events")
 	flag.BoolVar(&opts.report, "report", false, "report tested packages across platforms")
+	flag.BoolVar(&opts.batch, "batch-identical-flags", false, "run packages with identical flags in one TinyGo command")
 	flag.StringVar(&opts.match, "match", "", "restrict selected packages by regular expression")
 	flag.StringVar(&shard, "shard", "1/1", "run one shard of selected packages (index/count, starting at 1)")
 	flag.StringVar(&opts.mode, "mode", modeFull, "suite mode: full, fast or slow")
