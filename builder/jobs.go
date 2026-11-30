@@ -7,14 +7,11 @@ import (
 	"container/heap"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
 )
-
-// Set to true to enable logging in the job runner. This may help to debug
-// concurrency or performance issues.
-const jobRunnerDebug = false
 
 // compileJob is a single compiler job, comparable to a single Makefile target.
 // It is used to orchestrate various compiler tasks that can be run in parallel
@@ -46,6 +43,7 @@ func dummyCompileJob(result string) *compileJob {
 // ordered as such in the job dependencies.
 // The semaphore must have positive capacity.
 func runJobs(job *compileJob, sema chan struct{}) error {
+	jobRunnerDebug := os.Getenv("TINYGO_TRIAL_JOB_TIMES") == "1"
 	if cap(sema) == 0 {
 		return errors.New("cannot run 0 jobs at a time")
 	}
