@@ -7,60 +7,17 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  build-macos:
-    # Build the release tarball. The jobs below download it, so that they do not
-    # have to build the compiler again.
-    name: build-macos
-    strategy:
-      matrix:
-        include:
-          - os: macos-15
-            goarch: arm64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Install Dependencies
-        run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu binaryen
-      - name: Checkout
-        uses: actions/checkout@v6
-      - uses: ./.github/actions/submodules
-      - name: Extract TinyGo version
-        id: version
-        run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
-      - name: Install Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: '1.27.1'
-          cache: true
-      - uses: ./.github/actions/setup-llvm-macos
-        with:
-          os: ${{ matrix.os }}
-          save-cache: "false"
-      - name: Build TinyGo release tarball
-        run: make release -j3
-      - name: Make release artifact
-        run: cp -p build/release.tar.gz build/tinygo${{ steps.version.outputs.version }}.darwin-${{ matrix.goarch }}.tar.gz
-      - name: Publish release artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: darwin-${{ matrix.goarch }}-double-zipped-${{ steps.version.outputs.version }}
-          path: build/tinygo${{ steps.version.outputs.version }}.darwin-${{ matrix.goarch }}.tar.gz
-          archive: false
-
   stdlib-test-macos:
     # Test the standard library, compiled and run on the host itself.
     name: Measure standard library tests
-    needs: build-macos
     runs-on: macos-15
     timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Extract TinyGo version
-        id: version
-        run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
       - name: Install Go
         uses: actions/setup-go@v6
         with:
@@ -72,7 +29,9 @@ jobs:
           # An artifact uploaded with "archive: false" takes the name of the
           # file, not the name given to upload-artifact. See the comment on
           # "Collect the release files" in release.yml.
-          name: tinygo${{ steps.version.outputs.version }}.darwin-arm64.tar.gz
+          artifact-ids: 15341210629
+          github-token: ${{ github.token }}
+          run-id: 46331305528
           path: build/
           skip-decompress: true
       - name: Unpack TinyGo build
@@ -113,18 +72,18 @@ jobs:
           assert before == after, (before - after, after - before)
           print(f'{len(before)} packages with identical flags: {old_count} commands vs {new_count}')
           PYTHON
-      - name: Run the current standard-library suite
-        id: baseline
-        run: |
-          if [[ -e "$TINYGO_TRIAL_CACHE" ]]; then
-            mv "$TINYGO_TRIAL_CACHE" "$RUNNER_TEMP/tinygo-cache-baseline"
-          fi
-          time -p make tinygo-test
       - name: Run the suite with identical flags batched
         id: variant
-        if: ${{ !cancelled() && (steps.baseline.outcome == 'success' || steps.baseline.outcome == 'failure') }}
         run: |
           if [[ -e "$TINYGO_TRIAL_CACHE" ]]; then
             mv "$TINYGO_TRIAL_CACHE" "$RUNNER_TEMP/tinygo-cache-variant"
           fi
           time -p make tinygo-test STDLIB_TEST_FLAGS=-batch-identical-flags
+      - name: Run the current standard-library suite
+        id: baseline
+        if: ${{ !cancelled() && (steps.variant.outcome == 'success' || steps.variant.outcome == 'failure') }}
+        run: |
+          if [[ -e "$TINYGO_TRIAL_CACHE" ]]; then
+            mv "$TINYGO_TRIAL_CACHE" "$RUNNER_TEMP/tinygo-cache-baseline"
+          fi
+          time -p make tinygo-test
