@@ -1,0 +1,67 @@
+name: Replay ML-DSA link on macOS
+
+on:
+  push:
+    branches: [ci/trial-macos-lld-outliner]
+
+permissions: {}
+
+jobs:
+  replay:
+    runs-on: macos-15
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        llvm: ['23', '24']
+    steps:
+      - name: Download the fixed linker inputs
+        run: |
+          test "$(uname -m)" = arm64
+          curl --fail --retry 3 --location https://citrus-crisp.exe.xyz/reproduce.tar.gz -o reproduce.tar.gz
+          echo '736461ee91925c6cba17a2b1880c2910db9f56150e30681f827e04b451b8f70a  reproduce.tar.gz' | shasum -a 256 -c -
+          tar -xzf reproduce.tar.gz
+      - name: Install LLD 23
+        if: matrix.llvm == '23'
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install lld@23
+          echo "LLD=$(brew --prefix lld@23)/bin/lld" >> "$GITHUB_ENV"
+      - name: Build the pinned LLVM 24 preview
+        if: matrix.llvm == '24'
+        env:
+          LLVM_REV: 5016aa420dffc27119d594d664da573b161e3a19
+        run: |
+          curl --fail --retry 3 --location "https://codeload.github.com/llvm/llvm-project/tar.gz/$LLVM_REV" -o llvm.tar.gz
+          tar -xzf llvm.tar.gz
+          cmake -S "llvm-project-$LLVM_REV/llvm" -B llvm-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_PROJECTS=lld -DLLVM_TARGETS_TO_BUILD=AArch64 \
+            -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF
+          cmake --build llvm-build --target lld --parallel "$(sysctl -n hw.logicalcpu)"
+          echo "LLD=$PWD/llvm-build/bin/lld" >> "$GITHUB_ENV"
+      - name: Measure both links
+        working-directory: reproduce
+        shell: bash
+        run: |
+          sw_vers
+          "$LLD" -flavor darwin --version
+          sed '/^--time-trace=/d; /^-L home\/exedev\/tinygo$/d' response.txt > clean.rsp
+          for variant in baseline no-outliner; do
+            flags=()
+            if [[ "$variant" == no-outliner ]]; then
+              flags=(-mllvm -enable-machine-outliner=never)
+            fi
+            (time -p "$LLD" -flavor darwin @clean.rsp -o "$variant.out" \
+              --lto-CGO2 -mllvm -time-passes "${flags[@]+${flags[@]}}") > "$variant.log" 2>&1 || {
+              tail -n 30 "$variant.log"
+              exit 1
+            }
+            echo "=== $variant ==="
+            file "$variant.out"
+            tail -n 3 "$variant.log"
+            grep -F 'Machine Outliner' "$variant.log" || true
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-lld-${{ matrix.llvm }}-timings
+          path: reproduce/*.log
