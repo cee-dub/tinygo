@@ -1,0 +1,83 @@
+name: Replay macOS stdlib for PR 6653
+
+on:
+  push:
+    branches:
+      - ci/replay-macos-stdlib-6653-pr
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    # Build the release tarball. The jobs below download it, so that they do not
+    # have to build the compiler again.
+    name: build-macos
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Install Dependencies
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install qemu binaryen
+      - name: Checkout
+        uses: actions/checkout@v6
+      - uses: ./.github/actions/submodules
+      - name: Extract TinyGo version
+        id: version
+        run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - uses: ./.github/actions/setup-llvm-macos
+        with:
+          os: ${{ matrix.os }}
+          save-cache: "false"
+      - name: Build TinyGo release tarball
+        run: make release -j3
+      - name: Make release artifact
+        run: cp -p build/release.tar.gz build/tinygo${{ steps.version.outputs.version }}.darwin-${{ matrix.goarch }}.tar.gz
+      - name: Publish release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: darwin-${{ matrix.goarch }}-double-zipped-${{ steps.version.outputs.version }}
+          path: build/tinygo${{ steps.version.outputs.version }}.darwin-${{ matrix.goarch }}.tar.gz
+          archive: false
+
+  stdlib-test-macos:
+    # Test the standard library, compiled and run on the host itself.
+    name: stdlib-test-macos
+    needs: build-macos
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Extract TinyGo version
+        id: version
+        run: ./.github/workflows/tinygo-extract-version.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Install Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+          cache: true
+      - name: Download TinyGo build
+        uses: actions/download-artifact@v8
+        with:
+          # An artifact uploaded with "archive: false" takes the name of the
+          # file, not the name given to upload-artifact. See the comment on
+          # "Collect the release files" in release.yml.
+          name: tinygo${{ steps.version.outputs.version }}.darwin-arm64.tar.gz
+          path: build/
+          skip-decompress: true
+      - name: Unpack TinyGo build
+        run: |
+          tarball=$(find build -type f -name 'tinygo*.darwin-*.tar.gz' | head -1)
+          test -n "$tarball"
+          tar -xzf "$tarball" -C build
+      - name: Test stdlib packages
+        run: make tinygo-test TINYGO=$(PWD)/build/tinygo/bin/tinygo
