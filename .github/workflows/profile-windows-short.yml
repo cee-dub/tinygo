@@ -1,0 +1,38 @@
+name: Profile the Windows short test suite
+
+on:
+  push:
+    branches: [ci/profile-windows-short]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/submodules
+      - uses: ./.github/actions/setup-windows-build
+      - name: Generate device files
+        run: make -j3 gen-device
+      - name: Profile make test
+        shell: bash
+        run: |
+          mkdir -p profile
+          go version
+          echo "Logical CPUs: $NUMBER_OF_PROCESSORS"
+          (time -p make test GOTESTFLAGS='-short -json -count=1 -debug-actiongraph=profile/actions.json') \
+            > profile/tests.jsonl 2> profile/time.log || {
+            tail -n 30 profile/tests.jsonl
+            cat profile/time.log
+            exit 1
+          }
+          cat profile/time.log
+          grep -E '"Action":"(pass|fail|skip)"' profile/tests.jsonl | grep -v '"Test":' || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-short-profile
+          path: profile/
